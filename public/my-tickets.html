@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Tickets</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main class="narrow">
+  <h1>My tickets</h1>
+  <p class="sub">Lost your ticket? We'll email all your upcoming tickets to you again.</p>
+
+  <form class="card" id="resend" novalidate>
+    <label>Email you registered with<input name="email" type="email" required autocomplete="email"></label>
+    <button type="submit" class="full">Email me my tickets</button>
+    <div class="msg" id="resendMsg"></div>
+  </form>
+
+  <div id="savedBox" hidden>
+    <h2>Opened on this device</h2>
+    <div class="card"><ul class="list" id="saved"></ul></div>
+  </div>
+</main>
+<script src="/common.js"></script>
+<script>
+const saved = savedTickets();
+if (saved.length) {
+  document.getElementById('savedBox').hidden = false;
+  document.getElementById('saved').innerHTML = saved.map(t => `<li>
+    <span><strong>${esc(t.title)}</strong><br><span class="small">${esc(t.org_name || '')} · ${fmtDate(t.starts_at)}</span></span>
+    <a class="btn ghost" style="margin:0" href="/ticket.html?t=${encodeURIComponent(t.token)}">Open</a>
+  </li>`).join('');
+}
+
+const form = document.getElementById('resend');
+const msg = document.getElementById('resendMsg');
+form.email.addEventListener('input', () => { msg.textContent = ''; });
+form.addEventListener('submit', async e => {
+  e.preventDefault();
+  const email = form.email.value.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showMsg(msg, 'Enter a valid email');
+  const btn = form.querySelector('button');
+  btn.disabled = true;
+  try {
+    const r = await api('/tickets/resend', { method: 'POST', body: { email } });
+    showMsg(msg, r.message, 'ok');
+  } catch (err) {
+    showMsg(msg, err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>

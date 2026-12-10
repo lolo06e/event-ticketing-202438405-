@@ -1,0 +1,23 @@
+{
+  "name": "event-ticketing",
+  "version": "1.0.0",
+  "description": "Cloud event ticketing with QR check-in",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node scripts/smoke-test.js && node scripts/oversell-test.js",
+    "test:smoke": "node scripts/smoke-test.js",
+    "test:oversell": "node scripts/oversell-test.js",
+    "create-admin": "node scripts/create-admin.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "express": "^5.3.0",
+    "nodemailer": "^10.3.1",
+    "pg": "^8.23.1",
+    "qrcode": "^1.5.4"
+  }
+}

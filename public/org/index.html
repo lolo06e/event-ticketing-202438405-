@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Organizer Dashboard</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main>
+  <div class="title-row">
+    <div>
+      <h1 id="hello">Your events</h1>
+      <p class="sub" style="margin:0">Create events, then manage or scan each one.</p>
+    </div>
+    <div class="actions">
+      <a class="btn ghost" href="/org/scan.html">Open scanner</a>
+      <a class="btn" href="/org/new-event.html">+ New event</a>
+    </div>
+  </div>
+  <div id="events" class="grid" style="margin-top:24px"><p class="small empty">Loading…</p></div>
+</main>
+<script src="/common.js"></script>
+<script>
+function statusOf(e) {
+  if (e.past) return ['past', 'Finished'];
+  if (e.registered >= e.capacity) return ['full', 'Full'];
+  if (e.closed) return ['closed', 'Registration closed'];
+  return ['open', 'Open'];
+}
+
+(async () => {
+  const me = await requireAccount('org');
+  document.getElementById('hello').textContent = me.name;
+  const box = document.getElementById('events');
+  try {
+    const events = await api('/org/events');
+    if (!events.length) {
+      box.innerHTML = '<div class="card empty"><p>No events yet.</p><a class="btn" href="/org/new-event.html">Create your first event</a></div>';
+      return;
+    }
+    box.innerHTML = events.map(e => {
+      const [cls, label] = statusOf(e);
+      return `<article class="card event">
+        <span class="pill ${cls}">${label}</span>
+        <h3 style="margin-top:8px">${esc(e.title)}</h3>
+        <p class="meta">${fmtDate(e.starts_at)}${e.location ? ' · ' + esc(e.location) : ''}</p>
+        <p class="small">${e.registered} / ${e.capacity} registered · ${e.checked_in} checked in<br>
+          Registration ${e.closed ? 'closed' : 'closes'} ${fmtDate(e.registration_deadline)}</p>
+        <div class="actions">
+          <a class="btn" href="/org/event.html?id=${e.id}">Manage</a>
+          <a class="btn ghost" href="/org/scan.html?event=${e.id}">Scan</a>
+        </div>
+      </article>`;
+    }).join('');
+  } catch (err) {
+    box.innerHTML = `<p class="msg err empty">${esc(err.message)}</p>`;
+  }
+})();
+</script>
+</body>
+</html>

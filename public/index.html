@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Event Tickets</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main>
+  <h1>Upcoming events</h1>
+  <p class="sub">Register in seconds. Your QR ticket is shown right away and emailed to you.</p>
+  <div id="events" class="grid"><p class="small empty">Loading…</p></div>
+</main>
+<script src="/common.js"></script>
+<script>
+function eventCard(e) {
+  const left = e.capacity - e.registered;
+  const pct = Math.min(100, Math.round(e.registered / e.capacity * 100));
+  const full = left <= 0;
+  const open = !e.closed && !full;
+  let status;
+  if (e.closed) status = 'Registration closed';
+  else if (full) status = 'Full';
+  else status = `${left} of ${e.capacity} spots left · Closes ${fmtDate(e.registration_deadline)}`;
+
+  return `<article class="card event">
+    <p class="org">${esc(e.org_name)}</p>
+    <h3>${esc(e.title)}</h3>
+    <p class="meta">${fmtDate(e.starts_at)}${e.location ? ' · ' + esc(e.location) : ''}</p>
+    ${e.description ? `<p class="small">${esc(e.description)}</p>` : ''}
+    <div class="bar"><span style="width:${pct}%"></span></div>
+    <p class="small">${status}</p>
+    ${open ? `<form data-id="${e.id}" novalidate>
+      <label>Name<input name="name" required autocomplete="name"></label>
+      <label>Email<input name="email" type="email" required autocomplete="email"></label>
+      <button type="submit">Get ticket</button>
+      <div class="msg"></div>
+    </form>` : ''}
+  </article>`;
+}
+
+async function load() {
+  const box = document.getElementById('events');
+  try {
+    const events = await api('/events');
+    box.innerHTML = events.length
+      ? events.map(eventCard).join('')
+      : '<p class="small empty">No upcoming events yet. Check back soon.</p>';
+  } catch (err) {
+    box.innerHTML = `<p class="msg err empty">${esc(err.message)}</p>`;
+  }
+}
+
+document.addEventListener('submit', async ev => {
+  const form = ev.target.closest('form[data-id]');
+  if (!form) return;
+  ev.preventDefault();
+  const msg = form.querySelector('.msg');
+  const btn = form.querySelector('button');
+  const name = form.name.value.trim();
+  const email = form.email.value.trim();
+  if (!name) return showMsg(msg, 'Enter your name');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showMsg(msg, 'Enter a valid email');
+  msg.textContent = '';
+  btn.disabled = true;
+  try {
+    const { token } = await api(`/events/${form.dataset.id}/register`, { method: 'POST', body: { name, email } });
+    location.href = `/ticket.html?t=${encodeURIComponent(token)}&new=1`;
+  } catch (err) {
+    showMsg(msg, err.message);
+    btn.disabled = false;
+  }
+});
+
+document.addEventListener('input', e => {
+  const msg = e.target.form && e.target.form.querySelector('.msg');
+  if (msg) msg.textContent = '';
+});
+
+load();
+</script>
+</body>
+</html>

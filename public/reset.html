@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Set a New Password</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main class="narrow">
+  <h1>Set a new password</h1>
+  <p class="sub">This also logs you out on every other device.</p>
+  <form class="card" id="reset" novalidate>
+    <label>New password<input name="password" type="password" required autocomplete="new-password" minlength="8"></label>
+    <label>Confirm new password<input name="password2" type="password" required autocomplete="new-password"></label>
+    <button type="submit" class="full">Save password</button>
+    <div class="msg"></div>
+  </form>
+</main>
+<script src="/common.js"></script>
+<script>
+const form = document.getElementById('reset');
+const msg = form.querySelector('.msg');
+const token = params.get('token');
+if (!token) showMsg(msg, 'This reset link is missing its code. Open the link from your email again.');
+form.addEventListener('input', () => { msg.textContent = ''; });
+form.addEventListener('submit', async e => {
+  e.preventDefault();
+  const password = form.password.value;
+  if (password.length < 8) return showMsg(msg, 'Password must be at least 8 characters');
+  if (password !== form.password2.value) return showMsg(msg, 'Passwords do not match');
+  const btn = form.querySelector('button');
+  btn.disabled = true;
+  try {
+    const r = await api('/auth/reset', { method: 'POST', body: { token, password } });
+    const login = r.role === 'admin' ? '/admin/login.html' : '/org/login.html';
+    form.innerHTML = `<p class="msg ok">${esc(r.message)}</p><a class="btn" href="${login}">Go to login</a>`;
+  } catch (err) {
+    showMsg(msg, err.message);
+    btn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>System Status</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main>
+  <p><a href="/admin/">← Organizations</a></p>
+  <h1>System status</h1>
+  <p class="sub" id="lead">Live view of every app container behind the load balancer. Updates every 3 seconds.</p>
+
+  <div class="stats">
+    <div class="card stat"><div class="small">App containers up</div><div class="n" id="sUp">–</div></div>
+    <div class="card stat"><div class="small">Emails waiting</div><div class="n" id="sQueue">–</div></div>
+    <div class="card stat"><div class="small">Emails sent</div><div class="n" id="sSent">–</div></div>
+    <div class="card stat"><div class="small">Database query</div><div class="n" id="sDb">–</div></div>
+  </div>
+
+  <h2>App containers</h2>
+  <div class="card"><ul class="list" id="instances"><li class="small">Loading…</li></ul></div>
+  <p class="small">A container sends a heartbeat every 5 seconds. One that misses 3 in a row is shown as down.</p>
+
+  <h2>Load balancing test</h2>
+  <div class="card">
+    <p style="margin:0">Sends 30 requests through nginx and counts which container answered each one.</p>
+    <button id="lbBtn">Send 30 requests</button>
+    <ul class="list" id="lbResult" style="margin-top:12px"></ul>
+  </div>
+
+  <h2>Failure test</h2>
+  <div class="card" id="chaosCard">
+    <p style="margin:0">Crashes the container that answers this click, the way a real bug would.
+      Watch it go down above while the site keeps working on the others, and Docker restarts it within seconds.</p>
+    <button class="danger" id="crashBtn">Simulate a crash</button>
+    <div class="msg" id="crashMsg"></div>
+  </div>
+
+  <h2>Email queue</h2>
+  <div class="card">
+    <p style="margin:0" id="outboxLine">–</p>
+    <ul class="list" id="problems" style="margin-top:8px"></ul>
+  </div>
+
+  <h2>Data</h2>
+  <div class="card"><ul class="list" id="totals"></ul></div>
+</main>
+<script src="/common.js"></script>
+<script>
+const ago = s => s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m`;
+const mb = b => (b / 1048576).toFixed(1) + ' MB';
+
+async function refresh() {
+  try {
+    const s = await api('/admin/system');
+    const up = s.instances.filter(i => i.alive);
+    document.getElementById('sUp').textContent = up.length;
+    document.getElementById('sQueue').textContent = (s.outbox.pending || 0) + (s.outbox.sending || 0);
+    document.getElementById('sSent').textContent = s.outbox.sent || 0;
+    document.getElementById('sDb').textContent = s.db.query_ms + ' ms';
+
+    document.getElementById('instances').innerHTML = s.instances.length ? s.instances.map(i => `<li class="inst">
+        <span><span class="dot ${i.alive ? 'up' : 'down'}"></span><code>${esc(i.id)}</code>
+          ${i.id === s.served_by ? '<span class="pill you">answered this request</span>' : ''}</span>
+        <span class="small">${i.alive ? `up ${ago(i.uptime_s)}` : `<strong style="color:var(--bad)">down</strong>, last seen ${ago(i.seen_s_ago)} ago`}</span>
+      </li>`).join('') : '<li class="small">No containers have reported in yet.</li>';
+
+    const o = s.outbox;
+    document.getElementById('outboxLine').innerHTML =
+      `<span class="pill pending">${o.pending || 0} waiting</span> <span class="pill sending">${o.sending || 0} sending</span>
+       <span class="pill sent">${o.sent || 0} sent</span> <span class="pill failed">${o.failed || 0} failed</span>`;
+    document.getElementById('problems').innerHTML = s.email_problems.map(p => `<li>
+        <span><strong>#${p.id}</strong> ${esc(p.kind)} · attempt ${p.attempts}</span>
+        <span class="small">${esc(p.last_error || '')}</span></li>`).join('');
+
+    const t = s.totals;
+    document.getElementById('totals').innerHTML = [
+      ['Approved organizations', t.orgs], ['Events', t.events], ['Tickets issued', t.tickets],
+      ['Checked in', t.checked_in], ['Active login sessions', t.sessions], ['Database size', mb(s.db.size_bytes)],
+    ].map(([k, v]) => `<li><span>${k}</span><strong>${v}</strong></li>`).join('');
+
+    document.getElementById('crashBtn').disabled = !s.chaos_enabled;
+    if (!s.chaos_enabled) document.getElementById('crashMsg').textContent = 'Turned off on this server (CHAOS_ENABLED is not true).';
+  } catch (err) {
+    // While a container restarts, a request can briefly fail; the next refresh recovers.
+    document.getElementById('lead').textContent = `Last refresh failed (${err.message}). Retrying…`;
+    return;
+  }
+  document.getElementById('lead').textContent = 'Live view of every app container behind the load balancer. Updates every 3 seconds.';
+}
+
+document.getElementById('lbBtn').onclick = async e => {
+  e.target.disabled = true;
+  const counts = {};
+  let failed = 0;
+  for (let i = 0; i < 30; i++) {
+    try {
+      const r = await fetch('/api/instance', { cache: 'no-store' });
+      const { id } = await r.json();
+      counts[id] = (counts[id] || 0) + 1;
+    } catch { failed++; }
+  }
+  document.getElementById('lbResult').innerHTML = Object.entries(counts).sort().map(([id, n]) =>
+    `<li><code>${esc(id)}</code><span><strong>${n}</strong> requests</span></li>`).join('') +
+    (failed ? `<li><span>Failed</span><strong>${failed}</strong></li>` : '');
+  e.target.disabled = false;
+};
+
+document.getElementById('crashBtn').onclick = async () => {
+  if (!confirm('Crash one app container now? Docker will restart it automatically.')) return;
+  const msg = document.getElementById('crashMsg');
+  try {
+    const r = await api('/admin/chaos/crash', { method: 'POST' });
+    showMsg(msg, `Container ${r.crashed} crashed. Watch it go down and come back above.`, 'ok');
+  } catch (err) {
+    showMsg(msg, err.message);
+  }
+};
+
+(async () => {
+  await requireAccount('admin');
+  await refresh();
+  setInterval(refresh, 3000);
+})();
+</script>
+</body>
+</html>

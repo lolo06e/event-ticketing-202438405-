@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ticket Scanner</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main class="narrow">
+  <h1>Door scanner</h1>
+  <p class="sub" id="who"></p>
+
+  <div class="card" id="noEvents" hidden>
+    <p>You don't have any events to scan yet.</p>
+    <a class="btn" href="/org/new-event.html">Create an event</a>
+  </div>
+
+  <div class="card" id="scanner" hidden>
+    <label>Event<select id="event"></select></label>
+    <button id="start" class="full">Start camera</button>
+    <button id="stop" class="ghost full" hidden>Stop camera</button>
+    <div id="reader"></div>
+    <div id="result"></div>
+
+    <label style="margin-top:20px">No camera? Paste the ticket code
+      <input id="manual" placeholder="Ticket code" autocomplete="off">
+    </label>
+    <button id="manualBtn" class="ghost">Check in</button>
+  </div>
+</main>
+<script src="/common.js"></script>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>
+const eventEl = document.getElementById('event');
+const resultEl = document.getElementById('result');
+
+const MESSAGES = {
+  ok:           ['ok',   name => `Welcome, ${name}!`],
+  already_used: ['warn', name => `Already checked in${name ? ': ' + name : ''}`],
+  invalid:      ['bad',  () => 'Invalid ticket'],
+  wrong_event:  ['bad',  () => 'This ticket is for a different event'],
+  cancelled:    ['bad',  () => 'Ticket was cancelled'],
+};
+
+(async () => {
+  const me = await requireAccount('org');
+  document.getElementById('who').textContent = `Scanning as ${me.name}. Pick the event, then point the camera at a ticket.`;
+  const events = (await api('/org/events')).filter(e => !e.past);
+  if (!events.length) { document.getElementById('noEvents').hidden = false; return; }
+  eventEl.innerHTML = events.map(e => `<option value="${e.id}">${esc(e.title)} (${fmtDate(e.starts_at)})</option>`).join('');
+  if (params.get('event') && events.some(e => String(e.id) === params.get('event'))) eventEl.value = params.get('event');
+  document.getElementById('scanner').hidden = false;
+})();
+
+let busy = false, lastToken = '', lastAt = 0;
+async function checkIn(token) {
+  token = token.trim();
+  if (!token) { resultEl.innerHTML = '<div class="result bad">Enter a ticket code first</div>'; return; }
+  // Ignore the camera reading the same code over and over within 3 seconds.
+  if (busy || (token === lastToken && Date.now() - lastAt < 3000)) return;
+  busy = true; lastToken = token; lastAt = Date.now();
+  try {
+    const r = await api('/org/checkin', { method: 'POST', body: { token, event_id: Number(eventEl.value) } });
+    const [cls, text] = MESSAGES[r.result];
+    resultEl.innerHTML = `<div class="result ${cls}">${esc(text(r.attendee_name))}</div>`;
+    if (navigator.vibrate) navigator.vibrate(r.result === 'ok' ? 80 : [80, 60, 80]);
+  } catch (err) {
+    if (err.status === 401) { location.reload(); return; }
+    resultEl.innerHTML = `<div class="result bad">${esc(err.message)}</div>`;
+  } finally {
+    busy = false;
+  }
+}
+
+let scanner;
+document.getElementById('start').onclick = async () => {
+  if (!window.isSecureContext) {
+    resultEl.innerHTML = '<div class="result bad">The camera only works over HTTPS. Use the ticket code box below, or open the site through an https:// address.</div>';
+    return;
+  }
+  if (!window.Html5Qrcode) { resultEl.innerHTML = '<div class="result bad">Scanner failed to load. Check your internet connection.</div>'; return; }
+  scanner = scanner || new Html5Qrcode('reader');
+  try {
+    await scanner.start({ facingMode: 'environment' }, { fps: 10, qrbox: 240 }, text => checkIn(text));
+    document.getElementById('start').hidden = true;
+    document.getElementById('stop').hidden = false;
+  } catch (err) {
+    resultEl.innerHTML = `<div class="result bad">Camera unavailable: ${esc(err.message || err)}</div>`;
+  }
+};
+document.getElementById('stop').onclick = async () => {
+  await scanner.stop();
+  document.getElementById('start').hidden = false;
+  document.getElementById('stop').hidden = true;
+};
+document.getElementById('manualBtn').onclick = () => checkIn(document.getElementById('manual').value);
+document.getElementById('manual').addEventListener('keydown', e => { if (e.key === 'Enter') checkIn(e.target.value); });
+</script>
+</body>
+</html>

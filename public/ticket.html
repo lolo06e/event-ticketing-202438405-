@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Your Ticket</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main>
+  <div id="ticket"><p class="small">Loading ticket…</p></div>
+</main>
+<script src="/common.js"></script>
+<script>
+const STATUS = { issued: 'Valid', checked_in: 'Checked in', cancelled: 'Cancelled' };
+(async () => {
+  const box = document.getElementById('ticket');
+  const token = params.get('t');
+  if (!token) { box.innerHTML = '<p class="msg err">No ticket specified.</p>'; return; }
+  try {
+    const t = await api('/tickets/' + encodeURIComponent(token));
+    rememberTicket(t);
+    const isNew = params.get('new') === '1';
+    box.innerHTML = `
+      ${isNew ? `<p class="notice" style="max-width:380px;margin:0 auto 16px">You're registered! We also emailed this ticket to <strong>${esc(t.attendee_email)}</strong>. Check spam if you don't see it.</p>` : ''}
+      <div class="ticket">
+        <div class="head">
+          <div class="small" style="color:inherit;opacity:.8">${esc(t.org_name)} · Admit one</div>
+          <h1>${esc(t.title)}</h1>
+          <div>${fmtDate(t.starts_at)}${t.location ? ' · ' + esc(t.location) : ''}</div>
+        </div>
+        <div class="qr">
+          <img src="${t.qr}" alt="QR code for your ticket">
+          <p><strong>${esc(t.attendee_name)}</strong><br><span class="small">${esc(t.attendee_email)}</span></p>
+          <span class="pill ${t.status}">${STATUS[t.status]}</span>
+        </div>
+        <div class="perf"></div>
+        <div class="qr small">Show this QR code at the entrance. Lost it? Open “My tickets” from the menu.</div>
+      </div>`;
+    if (isNew) history.replaceState(null, '', `/ticket.html?t=${encodeURIComponent(token)}`);
+  } catch (err) {
+    box.innerHTML = `<p class="msg err">${esc(err.message)}</p>`;
+  }
+})();
+</script>
+</body>
+</html>

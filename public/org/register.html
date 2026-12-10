@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Register an Organization</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main class="narrow">
+  <h1>Register an organization</h1>
+  <p class="sub">An admin reviews every request. You'll get an email when you're approved.</p>
+  <form class="card" id="reg" novalidate>
+    <label>Organization name<input name="name" required maxlength="100" placeholder="e.g. Mongolian Students Union"></label>
+    <label>Email<input name="email" type="email" required autocomplete="email"></label>
+    <label>Password<input name="password" type="password" required autocomplete="new-password" minlength="8"></label>
+    <label>Confirm password<input name="password2" type="password" required autocomplete="new-password"></label>
+    <button type="submit" class="full">Send request</button>
+    <div class="msg"></div>
+    <div class="links"><a href="/org/login.html">Already approved? Log in</a></div>
+  </form>
+</main>
+<script src="/common.js"></script>
+<script>
+const form = document.getElementById('reg');
+const msg = form.querySelector('.msg');
+form.addEventListener('input', () => { msg.textContent = ''; });
+form.addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = form.name.value.trim();
+  const email = form.email.value.trim();
+  const password = form.password.value;
+  if (!name) return showMsg(msg, 'Enter your organization name');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showMsg(msg, 'Enter a valid email');
+  if (password.length < 8) return showMsg(msg, 'Password must be at least 8 characters');
+  if (password !== form.password2.value) return showMsg(msg, 'Passwords do not match');
+  const btn = form.querySelector('button');
+  btn.disabled = true;
+  try {
+    const r = await api('/auth/org/register', { method: 'POST', body: { name, email, password } });
+    form.innerHTML = `<p class="msg ok">${esc(r.message)}</p><div class="links"><a href="/">Back to events</a></div>`;
+  } catch (err) {
+    showMsg(msg, err.message);
+    btn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>

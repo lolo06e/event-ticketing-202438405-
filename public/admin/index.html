@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin: Organizations</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main>
+  <div class="title-row">
+    <h1>Organizations</h1>
+    <a class="btn ghost" href="/admin/system.html">System status</a>
+  </div>
+  <p class="sub">Approve new organizations, or suspend ones that misuse the site. Each decision is emailed to the organization.</p>
+  <div class="tabs" role="tablist" id="tabs"></div>
+  <div class="card"><ul class="list" id="orgs"><li class="small">Loading…</li></ul></div>
+  <div class="msg" id="msg"></div>
+</main>
+<script src="/common.js"></script>
+<script>
+const TABS = [
+  ['pending', 'Pending'],
+  ['approved', 'Approved'],
+  ['suspended', 'Suspended'],
+  ['denied', 'Denied'],
+];
+// Which buttons each status gets: [new status, label, style]
+const ACTIONS = {
+  pending:   [['approved', 'Approve', ''], ['denied', 'Deny', 'danger']],
+  approved:  [['suspended', 'Suspend', 'danger']],
+  suspended: [['approved', 'Reinstate', '']],
+  denied:    [['approved', 'Approve', '']],
+};
+let orgs = [];
+let tab = 'pending';
+
+function render() {
+  document.getElementById('tabs').innerHTML = TABS.map(([key, label]) => {
+    const n = orgs.filter(o => o.status === key).length;
+    return `<button role="tab" data-tab="${key}" aria-selected="${tab === key}">${label} (${n})</button>`;
+  }).join('');
+  const rows = orgs.filter(o => o.status === tab);
+  document.getElementById('orgs').innerHTML = rows.length ? rows.map(o => `<li class="org-row">
+      <span><strong>${esc(o.name)}</strong> <span class="pill ${o.status}">${o.status}</span><br>
+        <span class="small">${esc(o.email)} · requested ${fmtDate(o.created_at)} · ${o.events} event${o.events === 1 ? '' : 's'}
+        ${o.reviewed_by_name ? ` · last reviewed by ${esc(o.reviewed_by_name)}` : ''}</span></span>
+      <span class="actions">${ACTIONS[o.status].map(([s, label, cls]) =>
+        `<button class="${cls}" data-id="${o.id}" data-status="${s}">${label}</button>`).join('')}</span>
+    </li>`).join('') : `<li class="small">No ${tab} organizations.</li>`;
+}
+
+async function load() {
+  orgs = await api('/admin/orgs');
+  render();
+}
+
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-tab]');
+  if (t) { tab = t.dataset.tab; render(); return; }
+  const b = e.target.closest('button[data-status]');
+  if (!b) return;
+  const org = orgs.find(o => o.id === Number(b.dataset.id));
+  if (b.dataset.status === 'suspended' && !confirm(`Suspend ${org.name}? They will be logged out and their events hidden.`)) return;
+  b.disabled = true;
+  try {
+    await api(`/admin/orgs/${b.dataset.id}/status`, { method: 'POST', body: { status: b.dataset.status } });
+    await load();
+  } catch (err) {
+    showMsg(document.getElementById('msg'), err.message);
+    b.disabled = false;
+  }
+});
+
+(async () => {
+  await requireAccount('admin');
+  await load();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>New Event</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main class="narrow">
+  <p><a href="/org/">← Your events</a></p>
+  <h1>New event</h1>
+  <p class="sub">Registration closes at the deadline or when capacity is reached, whichever comes first.</p>
+  <form class="card" id="create" novalidate>
+    <label>Title<input name="title" required maxlength="120"></label>
+    <label>Description<textarea name="description" rows="3" maxlength="1000"></textarea></label>
+    <label>Location<input name="location" maxlength="120"></label>
+    <label>Event starts<input name="starts_at" type="datetime-local" required></label>
+    <label>Registration deadline<input name="registration_deadline" type="datetime-local" required></label>
+    <p class="small" style="margin:4px 0 0">No one can register after this time, even if spots are left.</p>
+    <label>Capacity (max people)<input name="capacity" type="number" min="1" step="1" required></label>
+    <button type="submit" class="full">Create event</button>
+    <div class="msg"></div>
+  </form>
+</main>
+<script src="/common.js"></script>
+<script>
+(async () => {
+  await requireAccount('org');
+  const form = document.getElementById('create');
+  const msg = form.querySelector('.msg');
+
+  // Suggest a deadline: the event's start time, if the organizer hasn't picked one.
+  form.starts_at.addEventListener('change', () => {
+    if (!form.registration_deadline.value) form.registration_deadline.value = form.starts_at.value;
+  });
+  form.addEventListener('input', () => { msg.textContent = ''; });
+
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const title = form.title.value.trim();
+    const starts = form.starts_at.value ? new Date(form.starts_at.value) : null;
+    const deadline = form.registration_deadline.value ? new Date(form.registration_deadline.value) : null;
+    const capacity = Number(form.capacity.value);
+    if (!title) return showMsg(msg, 'Enter a title');
+    if (!starts) return showMsg(msg, 'Choose when the event starts');
+    if (!deadline) return showMsg(msg, 'Choose a registration deadline');
+    if (deadline <= new Date()) return showMsg(msg, 'The deadline must be in the future');
+    if (deadline > starts) return showMsg(msg, 'The deadline must be before the event starts');
+    if (!Number.isInteger(capacity) || capacity < 1) return showMsg(msg, 'Capacity must be a whole number of at least 1');
+
+    const btn = form.querySelector('button');
+    btn.disabled = true;
+    try {
+      const ev = await api('/org/events', {
+        method: 'POST',
+        body: {
+          title, description: form.description.value, location: form.location.value,
+          starts_at: starts.toISOString(), registration_deadline: deadline.toISOString(), capacity,
+        },
+      });
+      location.href = `/org/event.html?id=${ev.id}`;
+    } catch (err) {
+      showMsg(msg, err.message);
+      btn.disabled = false;
+    }
+  });
+})();
+</script>
+</body>
+</html>

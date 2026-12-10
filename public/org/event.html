@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Manage Event</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main>
+  <p><a href="/org/">← Your events</a></p>
+  <div class="title-row">
+    <div>
+      <h1 id="title">Event</h1>
+      <p class="sub" id="meta" style="margin:0"></p>
+    </div>
+    <a class="btn" id="scanBtn" href="/org/scan.html">Scan tickets</a>
+  </div>
+
+  <div class="stats">
+    <div class="card stat"><div class="small">Registered</div><div class="n" id="sReg">–</div></div>
+    <div class="card stat"><div class="small">Checked in</div><div class="n" id="sIn">–</div></div>
+    <div class="card stat"><div class="small">Capacity</div><div class="n" id="sCap">–</div></div>
+    <div class="card stat"><div class="small">Rejected scans</div><div class="n" id="sBad">–</div></div>
+  </div>
+  <div class="bar"><span id="sBar" style="width:0%"></span></div>
+  <p class="small" id="sNote">Updates every 5 seconds.</p>
+
+  <h2>Registration</h2>
+  <div class="card">
+    <p id="deadline" style="margin:0"></p>
+    <button class="ghost" id="closeBtn" hidden>Close registration now</button>
+    <div class="msg" id="closeMsg"></div>
+  </div>
+
+  <h2>Attendees</h2>
+  <div class="card"><ul class="list" id="attendees"></ul></div>
+
+  <h2>Danger zone</h2>
+  <div class="card">
+    <p class="small" style="margin:0">Deleting removes the event and every ticket for it. This can't be undone.</p>
+    <button class="danger" id="deleteBtn">Delete event</button>
+  </div>
+</main>
+<script src="/common.js"></script>
+<script>
+const id = Number(params.get('id'));
+const STATUS = { issued: 'Registered', checked_in: 'Checked in', cancelled: 'Cancelled' };
+
+async function refresh() {
+  try {
+    const s = await api(`/org/events/${id}/stats`);
+    const e = s.event;
+    document.title = e.title;
+    document.getElementById('title').textContent = e.title;
+    document.getElementById('meta').textContent = fmtDate(e.starts_at) + (e.location ? ' · ' + e.location : '');
+    document.getElementById('scanBtn').href = `/org/scan.html?event=${e.id}`;
+    const bad = Object.entries(s.scans).filter(([k]) => k !== 'ok').reduce((a, [, n]) => a + n, 0);
+    const pct = s.registered ? Math.round(s.checked_in / s.registered * 100) : 0;
+    document.getElementById('sReg').textContent = s.registered;
+    document.getElementById('sIn').textContent = s.checked_in;
+    document.getElementById('sCap').textContent = e.capacity;
+    document.getElementById('sBad').textContent = bad;
+    document.getElementById('sBar').style.width = pct + '%';
+    document.getElementById('sNote').textContent = `${pct}% of registered attendees have arrived. Updates every 5 seconds.`;
+    document.getElementById('deadline').innerHTML = e.closed
+      ? `<span class="pill closed">Closed</span> Registration closed ${fmtDate(e.registration_deadline)}.`
+      : `<span class="pill open">Open</span> Registration closes ${fmtDate(e.registration_deadline)}.`;
+    document.getElementById('closeBtn').hidden = e.closed;
+    document.getElementById('attendees').innerHTML = s.attendees.length
+      ? s.attendees.map(a => `<li>
+          <span><strong>${esc(a.attendee_name)}</strong><br><span class="small">${esc(a.attendee_email)}</span></span>
+          <span style="text-align:right"><span class="pill ${a.status}">${STATUS[a.status]}</span>
+          ${a.checked_in_at ? `<br><span class="small">${new Date(a.checked_in_at).toLocaleTimeString()}</span>` : ''}</span>
+        </li>`).join('')
+      : '<li class="small">No one has registered yet.</li>';
+  } catch (err) {
+    if (err.status === 404) { document.querySelector('main').innerHTML = '<p class="msg err">Event not found.</p><a href="/org/">Back to your events</a>'; clearInterval(timer); }
+    else document.getElementById('sNote').textContent = err.message;
+  }
+}
+
+let timer;
+(async () => {
+  await requireAccount('org');
+  await refresh();
+  timer = setInterval(refresh, 5000);
+})();
+
+document.getElementById('closeBtn').onclick = async () => {
+  if (!confirm('Close registration now? Nobody else will be able to sign up.')) return;
+  try {
+    await api(`/org/events/${id}/close`, { method: 'POST' });
+    refresh();
+  } catch (err) {
+    showMsg(document.getElementById('closeMsg'), err.message);
+  }
+};
+
+document.getElementById('deleteBtn').onclick = async () => {
+  if (!confirm('Delete this event and all its tickets?')) return;
+  await api(`/org/events/${id}`, { method: 'DELETE' });
+  location.href = '/org/';
+};
+</script>
+</body>
+</html>
